@@ -153,9 +153,14 @@ class SupersideSkuReferenceSheetNode:
                                "costs one detection per view plus one vision call, once per "
                                "SKU.",
                 }),
-                "layout": (["standard", "corner"], {
+                "layout": (["standard", "corner", "views", "details"], {
                     "default": "standard",
-                    "tooltip": "standard: one DETAILS strip. corner: the strip becomes THE CORNER, "
+                    "tooltip": "views: the general views only (front, side, three-quarter), every frame at the same "
+                               "height, no close-ups and no API call. details: the close-ups only - the corner from "
+                               "the front, the three-quarter view and the side (hinge, end piece, joint), the whole "
+                               "temple from the side (its lettering), the bridge, and the brand logo when auto_logo "
+                               "is on - each as large as the sheet allows. Use the two together, one sheet each. "
+                               "standard: one DETAILS strip. corner: the strip becomes THE CORNER, "
                                "ENLARGED (taller, larger slots), and the close-ups captioned CORNER: "
                                "SIDE VIEW, TEMPLE..., BRIDGE... move to a full-width row under the sheet "
                                "(THE SIDE AND THE BRIDGE, ENLARGED). Built for an edit model that must "
@@ -287,9 +292,12 @@ class SupersideSkuReferenceSheetNode:
 
             products = [(label, img.crop(self._product_box(img, background_threshold)))
                         for label, img in views]
-            if layout == "corner" and not (detail_boxes or "").strip():
+            if layout in ("corner", "details") and not (detail_boxes or "").strip():
                 detail_boxes = json.dumps(self._corner_boxes(products, background_threshold))
-                auto_bridge = auto_joint = auto_logo = False
+                auto_bridge = auto_joint = False
+                auto_logo = auto_logo and layout == "details"
+            if layout == "views":
+                detail_boxes, auto_bridge, auto_joint, auto_logo = "", False, False, False
 
             # The sheet is laid out at its natural width and scaled once at the
             # end, so max_long_side never compounds with the per-panel rounding.
@@ -321,7 +329,15 @@ class SupersideSkuReferenceSheetNode:
 
             details = self._collect_details(products, detail_boxes, auto_bridge, auto_joint,
                                             auto_logo, api_key, background_threshold)
-            if layout == "corner":
+            view_scales = None
+            if layout == "views":
+                sheet, view_scales = self._views_sheet(products, u, gap, background_threshold, canvas)
+                scale = view_scales[0]
+            elif layout == "details":
+                if not details:
+                    raise ValueError("The details layout found no close-ups to show.")
+                sheet = self._details_sheet(details, u, gap, canvas)
+            elif layout == "corner":
                 # main views first, the frame the same height in each; the close-ups last
                 sheet, view_scales = self._corner_sheet(products, details, u, gap, background_threshold, canvas)
                 scale = view_scales[0]
@@ -369,7 +385,7 @@ class SupersideSkuReferenceSheetNode:
             info = json.dumps({
                 "views": [l for l, _p in products],
                 "shared_scale": round(scale, 5),
-                "view_scales": [round(v, 5) for v in view_scales] if layout == "corner" else None,
+                "view_scales": [round(v, 5) for v in view_scales] if view_scales else None,
                 "details": [c for _crop, c in details],
                 "sheet_size": list(sheet.size),
                 "max_long_side": max_long_side,
@@ -683,3 +699,121 @@ class SupersideSkuReferenceSheetNode:
                 x += c.width + gap
             y += h + gap
         return sheet, [k * r for r in rel]
+
+    # ------------------------------------------------- layouts "views" and "details" (owner, 2026-12-15)
+    # Two sheets with one job each: one sheet carries the general views, the other the details (logo, bridge,
+    # hinges, the temple from the side). On a square canvas both fill the square: every way of splitting the items
+    # into consecutive rows is tried and the one that shows the product largest is kept, and the height a row cannot
+    # use goes to the cells as white margin, never to a grey band (a 5000 px standard sheet was ~60 % grey).
+
+    @staticmethod
+    def _row_splits(n):
+        for mask in range(2 ** max(0, n - 1)):
+            rows, cur = [], [0]
+            for i in range(1, n):
+                if mask >> (i - 1) & 1:
+                    rows.append(cur)
+                    cur = [i]
+                else:
+                    cur.append(i)
+            rows.append(cur)
+            yield rows
+
+    def _paste_rows(self, rows, cells, SW, gap, pad, lab, u, label_fill, font, height):
+        """cells[i] = (label, image already at its size). Rows share the height given; each row is centred."""
+        grey, white = (188, 188, 194), (255, 255, 255)
+        inner = SW - 2 * gap
+        need = [max(cells[i][1].height for i in r) + lab + 2 * pad for r in rows]
+        extra = max(0, height - gap * (len(rows) + 1) - sum(need)) // len(rows)
+        sheet = Image.new("RGB", (SW, gap * (len(rows) + 1) + sum(need) + extra * len(rows)), grey)
+        y = gap
+        for r, h in zip(rows, need):
+            h += extra
+            used = sum(cells[i][1].width + 2 * pad for i in r) + gap * (len(r) - 1)
+            spare = max(0, inner - used) // len(r)              # the row's leftover width goes to its cells
+            x = gap + max(0, inner - used - spare * len(r)) // 2
+            for i in r:
+                label, img = cells[i]
+                cw = img.width + 2 * pad + spare
+                c = Image.new("RGB", (cw, h), white)
+                c.paste(img, ((cw - img.width) // 2, lab + (h - lab - img.height) // 2))
+                d, f, size = ImageDraw.Draw(c), font, getattr(font, "size", 0)
+                while size > 12 and d.textlength(label, font=f) > cw - 2 * pad:   # a caption never runs off its cell
+                    size = int(size * 0.9)
+                    f = _font(size)
+                d.text((pad, int(10 * u)), label, fill=label_fill, font=f)
+                sheet.paste(c, (x, y))
+                x += cw + gap
+            y += h + gap
+        return sheet
+
+    def _views_sheet(self, products, u, gap, threshold, canvas):
+        """The general views at ONE shared scale (owner, 2026-12-15: the general views keep the same proportion
+        between them - an edit model given the frame at different sizes reads them as different frames). The
+        catalogue shoots every view at the same scale (measured on 5 SKUs: front and three-quarter frames within
+        1 % in height), so one multiplier keeps it; the corner layout's equal-frame-height factor is not used here,
+        it measured the side view's reflection and a rimless front's faint lens edge as frame (0rx8724: side shown
+        at 0.4x). The split into rows that allows the largest scale wins."""
+        SW = int(round(2600 * u))
+        inner = SW - 2 * gap
+        pad, lab = int(24 * u), int(56 * u)
+        rel = [1.0] * len(products)
+        vw = [p.width * r for (_l, p), r in zip(products, rel)]
+        vh = [p.height * r for (_l, p), r in zip(products, rel)]
+        best = None
+        for rows in self._row_splits(len(products)):
+            k = min((inner - gap * (len(r) - 1) - 2 * pad * len(r)) / sum(vw[i] for i in r) for r in rows)
+            if canvas == "square":
+                fixed = gap * (len(rows) + 1) + (lab + 2 * pad) * len(rows)
+                k = min(k, (SW - fixed) / sum(max(vh[i] for i in r) for r in rows))
+            if k > 0 and (best is None or k > best[0]):
+                best = (k, rows)
+        k, rows = best
+        cells = [(label, p.resize((max(1, int(p.width * rel[i] * k)), max(1, int(p.height * rel[i] * k))),
+                                  Image.LANCZOS)) for i, (label, p) in enumerate(products)]
+        sheet = self._paste_rows(rows, cells, SW, gap, pad, lab, u, (35, 35, 40), _font(int(34 * u)),
+                                 SW if canvas == "square" else 0)
+        return sheet, [k * r for r in rel]
+
+    # Every close-up is enlarged, each by its own amount, so its caption says it is a zoom and which area it shows
+    # (owner, 2026-12-15).
+    ZOOM_CAPTIONS = {
+        "CORNER: FRONT VIEW": "ZOOM - END PIECE AND HINGE, SEEN FROM THE FRONT",
+        "CORNER: THREE-QUARTER VIEW": "ZOOM - HINGE AND START OF THE TEMPLE, SEEN FROM THE 3/4 VIEW",
+        "CORNER: SIDE VIEW": "ZOOM - HINGE AND OUTER FACE OF THE TEMPLE, SEEN FROM THE SIDE",
+        "TEMPLE (SIDE VIEW)": "ZOOM - THE TEMPLE TO ITS TIP, SEEN FROM THE SIDE",
+        "BRIDGE (FRONT VIEW)": "ZOOM - BRIDGE AND NOSE PADS, SEEN FROM THE FRONT",
+        "LOGO": "ZOOM - BRAND LOGO",
+        "BRIDGE": "ZOOM - BRIDGE, SEEN FROM THE FRONT",
+        "JOINT": "ZOOM - HINGE AND JOINT",
+    }
+
+    def _details_sheet(self, details, u, gap, canvas):
+        """The close-ups, each at its own scale: in a row every close-up gets the same height and the row fills
+        the width; the split kept is the one with the largest product of the close-ups' areas, so no close-up is
+        sacrificed to make another one huge."""
+        SW = int(round(2600 * u))
+        inner = SW - 2 * gap
+        pad, lab = int(24 * u), int(56 * u)
+        details = [(c, self.ZOOM_CAPTIONS.get(cap, "ZOOM - " + cap)) for c, cap in details]
+        asp = [c.width / float(c.height) for c, _cap in details]
+        best = None
+        for rows in self._row_splits(len(details)):
+            hs = [(inner - gap * (len(r) - 1) - 2 * pad * len(r)) / sum(asp[i] for i in r) for r in rows]
+            if canvas == "square":
+                fixed = gap * (len(rows) + 1) + (lab + 2 * pad) * len(rows)
+                f = (SW - fixed) / sum(hs)
+                if f <= 0:
+                    continue
+                hs = [h * min(1.0, f) for h in hs]
+            score = sum(np.log(h * h * asp[i]) for r, h in zip(rows, hs) for i in r)
+            if best is None or score > best[0]:
+                best = (score, rows, hs)
+        _s, rows, hs = best
+        cells = [None] * len(details)
+        for r, h in zip(rows, hs):
+            for i in r:
+                crop, cap = details[i]
+                cells[i] = (cap, crop.resize((max(1, int(h * asp[i])), max(1, int(h))), Image.LANCZOS))
+        return self._paste_rows(rows, cells, SW, gap, pad, lab, u, (70, 70, 78), _font(int(30 * u)),
+                                SW if canvas == "square" else 0)
