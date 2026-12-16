@@ -416,6 +416,10 @@ PRICES = {
         "$0.08 per image (0.5K x0.75, 2K x1.5, 4K x2), +$0.015 with web search, +$0.002 with high thinking",
         _nano_banana_2_edit,
     ),
+    "google/nano-banana-3/edit": _unpriced(
+        "token-billed like 2.1 - resolution drives the cost (the app measured ~$0.17 per 4K edit)",
+        TOKEN_BILLED,
+    ),
     "google/nano-banana-2.1/edit": _unpriced(
         "token-billed: text/thinking $1.764 per 1M in, $8.823 out; images "
         "$1.764 per 1M in, $35.294 out - resolution drives the cost, 1K default",
@@ -692,6 +696,7 @@ NODE_ENDPOINTS = {
     "SupersideNanoBananaProEditNode": ["fal-ai/nano-banana-pro/edit"],
     "SupersideNanoBananaV2EditNode": ["fal-ai/nano-banana-2/edit"],
     "SupersideNanoBananaV21EditNode": ["google/nano-banana-2.1/edit"],
+    "SupersideNanoBananaV3EditNode": ["google/nano-banana-3/edit"],
     "SupersidePASDUpscalerNode": ["fal-ai/pasd"],
     "SupersidePortraitSectionsNode": ["fal-ai/sam-3/image"],
     "SupersideSAM3RegionSelectorNode": ["fal-ai/sam-3/image"],

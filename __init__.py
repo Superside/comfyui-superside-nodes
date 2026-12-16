@@ -33,6 +33,7 @@ try:
     from .modules.nano_banana_pro_node import SupersideNanoBananaProEditNode
     from .modules.nano_banana_v2_edit_node import SupersideNanoBananaV2EditNode
     from .modules.nano_banana_v21_edit_node import SupersideNanoBananaV21EditNode
+    from .modules.nano_banana_v3_edit_node import SupersideNanoBananaV3EditNode
     from .modules.normalize_product_node import SupersideNormalizeProductNode
     from .modules.sku_reference_sheet_node import SupersideSkuReferenceSheetNode
     from .modules.product_research_node import SupersideProductResearchNode
@@ -124,6 +125,7 @@ except ImportError:
     from modules.nano_banana_pro_node import SupersideNanoBananaProEditNode
     from modules.nano_banana_v2_edit_node import SupersideNanoBananaV2EditNode
     from modules.nano_banana_v21_edit_node import SupersideNanoBananaV21EditNode
+    from modules.nano_banana_v3_edit_node import SupersideNanoBananaV3EditNode
     from modules.normalize_product_node import SupersideNormalizeProductNode
     from modules.sku_reference_sheet_node import SupersideSkuReferenceSheetNode
     from modules.product_research_node import SupersideProductResearchNode
@@ -206,6 +208,7 @@ NODE_CLASS_MAPPINGS = {
     "SupersideNanoBananaProEditNode": SupersideNanoBananaProEditNode,
     "SupersideNanoBananaV2EditNode": SupersideNanoBananaV2EditNode,
     "SupersideNanoBananaV21EditNode": SupersideNanoBananaV21EditNode,
+    "SupersideNanoBananaV3EditNode": SupersideNanoBananaV3EditNode,
     "SupersideNormalizeProductNode": SupersideNormalizeProductNode,
     "SupersideSkuReferenceSheetNode": SupersideSkuReferenceSheetNode,
     "SupersideProductResearchNode": SupersideProductResearchNode,
@@ -289,6 +292,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "SupersideNanoBananaProEditNode": "Superside Nano Banana Pro Edit Node",
     "SupersideNanoBananaV2EditNode": "Superside Nano Banana V2 Edit Node",
     "SupersideNanoBananaV21EditNode": "Superside Nano Banana 2.1 Edit",
+    "SupersideNanoBananaV3EditNode": "Superside Nano Banana 3 Edit",
     "SupersideNormalizeProductNode": "Superside Normalize Product",
     "SupersideSkuReferenceSheetNode": "Superside SKU Reference Sheet",
     "SupersideProductResearchNode": "Superside Product Research",
